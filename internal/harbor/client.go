@@ -138,6 +138,7 @@ func AcquireBlocking(req AcquireReq, waitSec int, progress func(msg string)) (st
 			if !deadline.IsZero() {
 				remaining := time.Until(deadline)
 				if remaining <= 0 {
+					CancelWait(ar.WaiterID)
 					return "", ErrWaitTimeout
 				}
 				if ms := int(remaining.Milliseconds()); ms < pollMS {
@@ -159,6 +160,11 @@ func AcquireBlocking(req AcquireReq, waitSec int, progress func(msg string)) (st
 				req.Serial, wr.HolderDesc, wr.Position))
 		}
 	}
+}
+
+// CancelWait leaves the queue, so the device is not offered to us later.
+func CancelWait(waiterID string) {
+	call("/v1/cancel", WaitReq{WaiterID: waiterID}, nil, 5*time.Second)
 }
 
 func Heartbeat(leaseID string) { call("/v1/heartbeat", LeaseRef{LeaseID: leaseID}, nil, 5*time.Second) }
