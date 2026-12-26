@@ -173,7 +173,7 @@ func psArgs(pid int) string {
 }
 
 // scriptOf names the script behind a session called after its Python
-// interpreter ("python-123"), or returns "". It is only for the label people
+// interpreter ("python-123") with its folder, "jobs/collect.py", or returns "". It is only for the label people
 // see: the session key must not depend on a lookup that can fail. No other
 // argument is used, since those can be private.
 func scriptOf(session string) string {
@@ -201,7 +201,42 @@ func scriptOf(session string) string {
 				return ""
 			}
 		default:
-			return sanitizeKey(filepath.Base(a))
+			return scriptLabel(a, pid)
+		}
+	}
+	return ""
+}
+
+// scriptLabel is the script's file name and the folder it is in. A path that
+// does not name the folder ("run.py") is taken from where the process runs.
+func scriptLabel(path string, pid int) string {
+	name := sanitizeKey(filepath.Base(path))
+	folder := filepath.Base(filepath.Dir(path))
+	if folder == "." || folder == ".." {
+		cwd := procCwd(pid)
+		if cwd == "" {
+			return name
+		}
+		folder = filepath.Base(filepath.Dir(filepath.Join(cwd, path)))
+	}
+	if folder == "/" {
+		return name
+	}
+	return sanitizeKey(folder) + "/" + name
+}
+
+// procCwdHook is set by tests, like psInfoHook.
+var procCwdHook func(pid int) string
+
+// procCwd is the folder a process runs in, or "" when it cannot be told.
+func procCwd(pid int) string {
+	if procCwdHook != nil {
+		return procCwdHook(pid)
+	}
+	out, _ := exec.Command("lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "n/") {
+			return line[1:]
 		}
 	}
 	return ""
