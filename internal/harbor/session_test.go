@@ -145,3 +145,35 @@ func TestClassifyPIDLaunchdScripts(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptOf(t *testing.T) {
+	args := ""
+	psArgsHook = func(pid int) string {
+		if pid != 900 {
+			t.Errorf("asked for pid %d", pid)
+		}
+		return args
+	}
+	defer func() { psArgsHook = nil }()
+
+	for _, c := range []struct{ session, args, want string }{
+		{"python-900", "/x/bin/python /a/usage_collect.py --serial SECRET", "usage_collect.py"},
+		{"python3.13-900", "python3.13 -I -X dev -Wignore run.py", "run.py"},
+		{"python-900", "/F/Python.app/Contents/MacOS/Python /b/errai settings", "errai"},
+		{"python-900", "python a(b).py", "a-b-.py"},
+		{"python-900", "python -c import(x) y.py", ""},
+		{"python-900", "python -Ic code y.py", ""},
+		{"python-900", "python -m pytest y.py", ""},
+		{"python-900", "python - y.py", ""},
+		{"python-900", "python", ""},
+		{"python-900", "/My Apps/bin/python run.py", ""},
+		{"python-900", "", ""},
+		{"claude-900", "python run.py", ""},
+		{"python", "python run.py", ""},
+	} {
+		args = c.args
+		if got := scriptOf(c.session); got != c.want {
+			t.Errorf("scriptOf(%q) with %q = %q, want %q", c.session, c.args, got, c.want)
+		}
+	}
+}

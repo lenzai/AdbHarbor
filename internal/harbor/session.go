@@ -172,6 +172,41 @@ func psArgs(pid int) string {
 	return strings.TrimSpace(string(out))
 }
 
+// scriptOf names the script behind a session called after its Python
+// interpreter ("python-123"), or returns "". It is only for the label people
+// see: the session key must not depend on a lookup that can fail. No other
+// argument is used, since those can be private.
+func scriptOf(session string) string {
+	i := strings.LastIndex(session, "-")
+	if i < 0 || !strings.HasPrefix(session, "python") {
+		return ""
+	}
+	pid, err := strconv.Atoi(session[i+1:])
+	if err != nil {
+		return ""
+	}
+	args := strings.Fields(psArgs(pid))
+	// A path with spaces cannot be told apart here: no name then.
+	if len(args) < 2 || !strings.HasPrefix(strings.ToLower(filepath.Base(args[0])), "python") {
+		return ""
+	}
+	for i := 1; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-W" || a == "-X":
+			i++ // its value
+		case strings.HasPrefix(a, "--"):
+		case strings.HasPrefix(a, "-"):
+			// "-c code", "-m module" or "-" (stdin), also joined: "-Ic"
+			if a == "-" || a[1] != 'W' && a[1] != 'X' && strings.ContainsAny(a, "cm") {
+				return ""
+			}
+		default:
+			return sanitizeKey(filepath.Base(a))
+		}
+	}
+	return ""
+}
+
 func matchesAgent(name string, agents []string) bool {
 	for _, a := range agents {
 		if name == a {
