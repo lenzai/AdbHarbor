@@ -123,11 +123,11 @@ func isReadOnlyPart(part string, prefixes []string) bool {
 		}
 	}
 	words := strings.Fields(part)
-	if !outputFilters[words[0]] {
+	if len(words) == 0 || !outputFilters[words[0]] {
 		return false
 	}
 	if words[0] == "sort" { // -o writes to a file
-		if strings.ContainsAny(part, "'\"\\$") {
+		if strings.ContainsAny(part, "'\"\\${*?[") {
 			return false
 		}
 		for _, w := range words[1:] {
@@ -147,7 +147,7 @@ func splitShell(cmd string) (parts []string, ok bool) {
 	var part strings.Builder
 	quote := byte(0)
 	flush := func() {
-		parts = append(parts, strings.TrimSpace(part.String()))
+		parts = append(parts, strings.Trim(part.String(), " \t"))
 		part.Reset()
 	}
 	for i := 0; i < len(cmd); i++ {

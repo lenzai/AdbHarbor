@@ -68,6 +68,14 @@ func TestSanitizeKey(t *testing.T) {
 	}
 }
 
+func TestReadOnlyExemptionSortAndSpaces(t *testing.T) {
+	for _, cmd := range []string{"echo b|sort {-o,/sdcard/f}", "getprop | sort *", "wm size \f", "getprop a; \f"} {
+		if isReadOnlyCommand(cmd, DefaultConfig().ExemptShell) {
+			t.Errorf("%q is called read-only", cmd)
+		}
+	}
+}
+
 func TestReadOnlyExemptionChecksEveryPart(t *testing.T) {
 	prefixes := DefaultConfig().ExemptShell
 	for cmd, want := range map[string]bool{
