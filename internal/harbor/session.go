@@ -173,7 +173,7 @@ func psArgs(pid int) string {
 }
 
 // scriptOf names the script behind a session called after its Python
-// interpreter ("python-123") with its folder, "jobs/collect.py", or returns "". It is only for the label people
+// interpreter ("python-123") with its folder, "billing/collect.py", or returns "". It is only for the label people
 // see: the session key must not depend on a lookup that can fail. No other
 // argument is used, since those can be private.
 func scriptOf(session string) string {
@@ -207,22 +207,37 @@ func scriptOf(session string) string {
 	return ""
 }
 
-// scriptLabel is the script's file name and the folder it is in. A path that
-// does not name the folder ("run.py") is taken from where the process runs.
+// commonFolders say little about whose script it is.
+var commonFolders = map[string]bool{
+	"app": true, "apps": true, "bin": true, "cmd": true, "code": true, "cron": true,
+	"job": true, "jobs": true, "lib": true, "libs": true, "main": true, "packages": true,
+	"python": true, "script": true, "scripts": true, "src": true, "task": true, "tasks": true,
+	"test": true, "tests": true, "tool": true, "tools": true, "util": true, "utils": true,
+}
+
+// scriptLabel is the script's file name and the folder it is in, and one more
+// folder when that one has a common name: "billing/scripts/run.py". A relative
+// path is taken from where the process runs.
 func scriptLabel(path string, pid int) string {
-	name := sanitizeKey(filepath.Base(path))
-	folder := filepath.Base(filepath.Dir(path))
-	if folder == "." || folder == ".." {
-		cwd := procCwd(pid)
-		if cwd == "" {
-			return name
+	if !filepath.IsAbs(path) {
+		if cwd := procCwd(pid); cwd != "" {
+			path = filepath.Join(cwd, path)
 		}
-		folder = filepath.Base(filepath.Dir(filepath.Join(cwd, path)))
 	}
-	if folder == "/" {
-		return name
+	label := sanitizeKey(filepath.Base(path))
+	dir := filepath.Dir(path)
+	for level := 0; level < 2; level++ {
+		folder := filepath.Base(dir)
+		if folder == "/" || folder == "." || folder == ".." {
+			break
+		}
+		label = sanitizeKey(folder) + "/" + label
+		if !commonFolders[strings.ToLower(folder)] {
+			break
+		}
+		dir = filepath.Dir(dir)
 	}
-	return sanitizeKey(folder) + "/" + name
+	return label
 }
 
 // procCwdHook is set by tests, like psInfoHook.

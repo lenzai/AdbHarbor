@@ -163,7 +163,10 @@ func TestScriptOf(t *testing.T) {
 		{"python3.13-900", "python3.13 -I -X dev -Wignore run.py", "my-job/run.py"},
 		{"python-900", "/F/Python.app/Contents/MacOS/Python /b/errai settings", "b/errai"},
 		{"python-900", "python a(b).py", "my-job/a-b-.py"},
-		{"python-900", "python src/run.py", "src/run.py"},
+		{"python-900", "python src/run.py", "my-job/src/run.py"},
+		{"python-900", "python /r/apps/family/scripts/run.py", "family/scripts/run.py"},
+		{"python-900", "python /r/apps/Scripts/run.py", "apps/Scripts/run.py"},
+		{"python-900", "python /scripts/run.py", "scripts/run.py"},
 		{"python-900", "python ./run.py", "my-job/run.py"},
 		{"python-900", "python ../run.py", "w/run.py"},
 		{"python-900", "python /run.py", "run.py"},
@@ -185,5 +188,9 @@ func TestScriptOf(t *testing.T) {
 	cwd, args = "", "python run.py"
 	if got := scriptOf("python-900"); got != "run.py" {
 		t.Errorf("without a folder: %q", got)
+	}
+	args = "python ../src/run.py"
+	if got := scriptOf("python-900"); got != "src/run.py" {
+		t.Errorf("without the folder above: %q", got)
 	}
 }
