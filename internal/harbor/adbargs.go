@@ -71,50 +71,138 @@ func (inv ADBInvocation) IsExemptReadOnly(prefixes []string) bool {
 	return isReadOnlyCommand(strings.Join(inv.Rest, " "), prefixes)
 }
 
-// quietRedirect matches the two redirections that cannot write to a file.
-var quietRedirect = regexp.MustCompile(`2>(/dev/null|&1)(\s|[;|&]|$)`)
+// harmlessRedirect matches, at a ">", the redirections that cannot write to a
+// file: to /dev/null, or to the other output.
+var harmlessRedirect = regexp.MustCompile(`^>(?:[ \t]*/dev/null|&[12])(?:[\s;|&]|$)`)
 
-// outputFilters only read their input, so they are fine after a read-only
-// command ("dumpsys battery | grep level").
+// outputFilters only read their input, so they are fine in a pipe after a
+// read-only command ("dumpsys battery | grep level").
 var outputFilters = map[string]bool{
 	"grep": true, "head": true, "tail": true, "wc": true, "cut": true, "tr": true,
+	"sort": true, "true": true,
 }
+
+// queryOnly commands read when used alone, but change the device when given a
+// value ("wm size 1080x1920").
+var queryOnly = map[string]bool{"wm size": true, "wm density": true}
 
 // isReadOnlyCommand reports whether every part of a device shell command line
 // is on the read-only list. Looking at the start alone would let
 // "getprop x; input tap 1 2" run on a phone another session holds.
-//
-// It does not parse quotes: an operator inside quotes also splits the line.
-// That errs on the safe side, as the command then simply takes a lease.
 func isReadOnlyCommand(cmd string, prefixes []string) bool {
-	cmd = quietRedirect.ReplaceAllString(cmd, "$2")
-	if strings.ContainsAny(cmd, "<>`") || strings.Contains(cmd, "$(") || strings.Contains(cmd, "${") {
-		return false
-	}
 	if strings.TrimSpace(cmd) == "" {
 		return false // interactive shell
 	}
-	for {
-		i := strings.IndexAny(cmd, ";|&\n")
-		part := cmd
-		if i >= 0 {
-			part = cmd[:i]
-		}
-		if part = strings.TrimSpace(part); part != "" && !hasReadOnlyStart(part, prefixes) {
+	parts, ok := splitShell(cmd)
+	if !ok {
+		return false
+	}
+	for _, part := range parts {
+		if part != "" && !isReadOnlyPart(part, prefixes) {
 			return false
 		}
-		if i < 0 {
-			return true
-		}
-		cmd = cmd[i+1:]
 	}
+	return true
 }
 
-func hasReadOnlyStart(part string, prefixes []string) bool {
+func isReadOnlyPart(part string, prefixes []string) bool {
 	for _, p := range prefixes {
-		if strings.HasPrefix(part, p) {
+		rest, found := strings.CutPrefix(part, p)
+		if !found {
+			continue
+		}
+		if queryOnly[p] {
+			if rest == "" {
+				return true
+			}
+			continue
+		}
+		// Whole words only: "echo=1 input tap 1 2" runs input.
+		if rest == "" || strings.HasSuffix(p, " ") || rest[0] == ' ' || rest[0] == '\t' {
 			return true
 		}
 	}
-	return outputFilters[strings.Fields(part)[0]]
+	words := strings.Fields(part)
+	if !outputFilters[words[0]] {
+		return false
+	}
+	if words[0] == "sort" { // -o writes to a file
+		if strings.ContainsAny(part, "'\"\\$") {
+			return false
+		}
+		for _, w := range words[1:] {
+			if strings.HasPrefix(w, "-") && strings.Contains(w, "o") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// splitShell cuts a command line at its unquoted operators and drops harmless
+// redirections. ok is false for anything that could hide another command or
+// write to a file (substitution, functions, subshells, redirection) and for
+// syntax not understood here; such a command then simply takes a lease.
+func splitShell(cmd string) (parts []string, ok bool) {
+	var part strings.Builder
+	quote := byte(0)
+	flush := func() {
+		parts = append(parts, strings.TrimSpace(part.String()))
+		part.Reset()
+	}
+	for i := 0; i < len(cmd); i++ {
+		c := cmd[i]
+		next := byte(0)
+		if i+1 < len(cmd) {
+			next = cmd[i+1]
+		}
+		if quote == '\'' {
+			if c == '\'' {
+				quote = 0
+			}
+			part.WriteByte(c)
+			continue
+		}
+		switch {
+		case c == '\\':
+			if next == 0 || next == '\n' {
+				return nil, false
+			}
+			part.WriteByte(c)
+			part.WriteByte(next)
+			i++
+			continue
+		case c == '`', c == '$' && strings.IndexByte("({[", next) >= 0 && next != 0:
+			return nil, false
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '$' && (next == '\'' || next == '"'): // other quoting rules
+			return nil, false
+		case strings.IndexByte("()<#", c) >= 0:
+			return nil, false
+		case c == '>':
+			m := harmlessRedirect.FindString(cmd[i:])
+			if m == "" {
+				return nil, false
+			}
+			// Drop the number in front ("2>") and the redirection itself.
+			if t := part.String(); len(t) >= 2 && (t[len(t)-1] == '1' || t[len(t)-1] == '2') && (t[len(t)-2] == ' ' || t[len(t)-2] == '\t') {
+				part.Reset()
+				part.WriteString(t[:len(t)-1])
+			}
+			i += strings.LastIndexAny(m, "l12") // last character of the target
+			part.WriteByte(' ')
+			continue
+		case strings.IndexByte(";|&\n", c) >= 0:
+			flush()
+			continue
+		}
+		part.WriteByte(c)
+	}
+	flush()
+	return parts, quote == 0
 }
