@@ -234,13 +234,14 @@ func (b *Broker) soleOnlineSerial() string {
 }
 
 func (b *Broker) sessionForConn(c net.Conn) (session, procName string, observer bool) {
-	addr, ok := c.RemoteAddr().(*net.TCPAddr)
-	if !ok {
+	remote, ok := c.RemoteAddr().(*net.TCPAddr)
+	local, okLocal := c.LocalAddr().(*net.TCPAddr)
+	if !ok || !okLocal {
 		return "unknown", "unknown", false
 	}
-	pid, name, err := peerPID(addr.Port)
+	pid, name, err := peerPID(local, remote)
 	if err != nil || pid <= 0 {
-		return fmt.Sprintf("port-%d", addr.Port), "unknown", false
+		return fmt.Sprintf("port-%d", remote.Port), "unknown", false
 	}
 	cfg := b.config()
 	if isObserverProc(name, cfg.ObserverProcs) {
