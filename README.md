@@ -103,7 +103,7 @@ The snapshot-diff design means it catches every install mechanism (`adb install`
 | Device free | Lease granted instantly, command runs |
 | Device held by your own session | Runs immediately (concurrent commands OK) |
 | Device held by another session | Waits in FIFO queue (shim: progress on stderr; port layer: silent wait) |
-| Read-only command (`getprop`, `dumpsys`, `pm list`, …) | Runs immediately, no lease needed |
+| Read-only command (`getprop`, `dumpsys`, `pm list`, …) | Runs immediately, no lease needed. In a chain (`a; b`, `a \| b`), every part must be read-only |
 | Wait exceeds `ADB_HARBOR_WAIT` / config (600s) | Shim exits **75**; port layer returns an adb FAIL naming the holder |
 | Holder crashes / is killed | Lease reclaimed automatically (heartbeat + claim tracking) |
 | `adb kill-server` | Real server dies and is restarted on demand |

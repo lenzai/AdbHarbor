@@ -67,3 +67,38 @@ func TestSanitizeKey(t *testing.T) {
 		t.Errorf("sanitizeKey = %q", got)
 	}
 }
+
+func TestReadOnlyExemptionChecksEveryPart(t *testing.T) {
+	prefixes := DefaultConfig().ExemptShell
+	for cmd, want := range map[string]bool{
+		"getprop ro.product.model":                    true,
+		"getprop a; getprop b":                        true,
+		"getprop a;":                                  true,
+		"dumpsys battery | grep level":                true,
+		"dumpsys window 2>/dev/null | grep -E mFocus": true,
+		"dumpsys power 2>&1 && uptime":                true,
+		"":                                            false,
+		"getprop a; input tap 1 2":                    false,
+		"getprop a;input tap 1 2":                     false,
+		"getprop a && input tap 1 2":                  false,
+		"getprop a || input tap 1 2":                  false,
+		"getprop a & input tap 1 2":                   false,
+		"getprop a\ninput tap 1 2":                    false,
+		"echo 'input tap 1 2' | sh":                   false,
+		"echo $(input tap 1 2)":                       false,
+		"echo `input tap 1 2`":                        false,
+		"echo \"${ input tap 1 2; }\"":                false,
+		"echo x > /sdcard/f":                          false,
+		"echo x 2>/dev/nullx":                         false,
+		"echo x 2>&1; input tap 1 2":                  false,
+		"dumpsys window | grep -E 'a|b'":              false, // quoted operator: takes a lease, which is safe
+	} {
+		if got := isExemptService("shell:"+cmd, prefixes); got != want {
+			t.Errorf("isExemptService(shell:%q) = %v, want %v", cmd, got, want)
+		}
+		inv := ParseInvocation([]string{"-s", "X", "shell", cmd})
+		if got := inv.IsExemptReadOnly(prefixes); got != want {
+			t.Errorf("IsExemptReadOnly(%q) = %v, want %v", cmd, got, want)
+		}
+	}
+}

@@ -1,6 +1,9 @@
 package harbor
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // ADBInvocation is the result of parsing an adb command line's global flags.
 type ADBInvocation struct {
@@ -65,14 +68,53 @@ func (inv ADBInvocation) IsExemptReadOnly(prefixes []string) bool {
 	if inv.Command != "shell" && inv.Command != "exec-out" {
 		return false
 	}
-	cmd := strings.TrimSpace(strings.Join(inv.Rest, " "))
-	if cmd == "" {
+	return isReadOnlyCommand(strings.Join(inv.Rest, " "), prefixes)
+}
+
+// quietRedirect matches the two redirections that cannot write to a file.
+var quietRedirect = regexp.MustCompile(`2>(/dev/null|&1)(\s|[;|&]|$)`)
+
+// outputFilters only read their input, so they are fine after a read-only
+// command ("dumpsys battery | grep level").
+var outputFilters = map[string]bool{
+	"grep": true, "head": true, "tail": true, "wc": true, "cut": true, "tr": true,
+}
+
+// isReadOnlyCommand reports whether every part of a device shell command line
+// is on the read-only list. Looking at the start alone would let
+// "getprop x; input tap 1 2" run on a phone another session holds.
+//
+// It does not parse quotes: an operator inside quotes also splits the line.
+// That errs on the safe side, as the command then simply takes a lease.
+func isReadOnlyCommand(cmd string, prefixes []string) bool {
+	cmd = quietRedirect.ReplaceAllString(cmd, "$2")
+	if strings.ContainsAny(cmd, "<>`") || strings.Contains(cmd, "$(") || strings.Contains(cmd, "${") {
+		return false
+	}
+	if strings.TrimSpace(cmd) == "" {
 		return false // interactive shell
 	}
+	for {
+		i := strings.IndexAny(cmd, ";|&\n")
+		part := cmd
+		if i >= 0 {
+			part = cmd[:i]
+		}
+		if part = strings.TrimSpace(part); part != "" && !hasReadOnlyStart(part, prefixes) {
+			return false
+		}
+		if i < 0 {
+			return true
+		}
+		cmd = cmd[i+1:]
+	}
+}
+
+func hasReadOnlyStart(part string, prefixes []string) bool {
 	for _, p := range prefixes {
-		if strings.HasPrefix(cmd, p) {
+		if strings.HasPrefix(part, p) {
 			return true
 		}
 	}
-	return false
+	return outputFilters[strings.Fields(part)[0]]
 }
