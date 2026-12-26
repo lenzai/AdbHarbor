@@ -175,6 +175,9 @@ func (b *Broker) proxyConn(c net.Conn) {
 			splice(c, up)
 			return
 		}
+		if script := scriptOf(session); script != "" {
+			procName = script
+		}
 		abort, stopWatch, client := watchClientClose(c)
 		lease, err := b.AcquireLocalBlocking(AcquireReq{
 			Serial:  serial,

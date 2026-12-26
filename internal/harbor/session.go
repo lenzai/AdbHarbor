@@ -172,6 +172,91 @@ func psArgs(pid int) string {
 	return strings.TrimSpace(string(out))
 }
 
+// scriptOf names the script behind a session called after its Python
+// interpreter ("python-123") with its folder, "billing/collect.py", or returns "". It is only for the label people
+// see: the session key must not depend on a lookup that can fail. No other
+// argument is used, since those can be private.
+func scriptOf(session string) string {
+	i := strings.LastIndex(session, "-")
+	if i < 0 || !strings.HasPrefix(session, "python") {
+		return ""
+	}
+	pid, err := strconv.Atoi(session[i+1:])
+	if err != nil {
+		return ""
+	}
+	args := strings.Fields(psArgs(pid))
+	// A path with spaces cannot be told apart here: no name then.
+	if len(args) < 2 || !strings.HasPrefix(strings.ToLower(filepath.Base(args[0])), "python") {
+		return ""
+	}
+	for i := 1; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-W" || a == "-X":
+			i++ // its value
+		case strings.HasPrefix(a, "--"):
+		case strings.HasPrefix(a, "-"):
+			// "-c code", "-m module" or "-" (stdin), also joined: "-Ic"
+			if a == "-" || a[1] != 'W' && a[1] != 'X' && strings.ContainsAny(a, "cm") {
+				return ""
+			}
+		default:
+			return scriptLabel(a, pid)
+		}
+	}
+	return ""
+}
+
+// commonFolders say little about whose script it is.
+var commonFolders = map[string]bool{
+	"app": true, "apps": true, "bin": true, "cmd": true, "code": true, "cron": true,
+	"job": true, "jobs": true, "lib": true, "libs": true, "main": true, "packages": true,
+	"python": true, "script": true, "scripts": true, "src": true, "task": true, "tasks": true,
+	"test": true, "tests": true, "tool": true, "tools": true, "util": true, "utils": true,
+}
+
+// scriptLabel is the script's file name and the folder it is in, and one more
+// folder when that one has a common name: "billing/scripts/run.py". A relative
+// path is taken from where the process runs.
+func scriptLabel(path string, pid int) string {
+	if !filepath.IsAbs(path) {
+		if cwd := procCwd(pid); cwd != "" {
+			path = filepath.Join(cwd, path)
+		}
+	}
+	label := sanitizeKey(filepath.Base(path))
+	dir := filepath.Dir(path)
+	for level := 0; level < 2; level++ {
+		folder := filepath.Base(dir)
+		if folder == "/" || folder == "." || folder == ".." {
+			break
+		}
+		label = sanitizeKey(folder) + "/" + label
+		if !commonFolders[strings.ToLower(folder)] {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return label
+}
+
+// procCwdHook is set by tests, like psInfoHook.
+var procCwdHook func(pid int) string
+
+// procCwd is the folder a process runs in, or "" when it cannot be told.
+func procCwd(pid int) string {
+	if procCwdHook != nil {
+		return procCwdHook(pid)
+	}
+	out, _ := exec.Command("lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "n/") {
+			return line[1:]
+		}
+	}
+	return ""
+}
+
 func matchesAgent(name string, agents []string) bool {
 	for _, a := range agents {
 		if name == a {
