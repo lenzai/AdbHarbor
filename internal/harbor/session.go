@@ -75,7 +75,7 @@ func classifyPID(pid int, cfg *Config) (session string, observer bool) {
 			// The nearest shell, or the one it is a subshell of: "( adb ... )"
 			// and "adb ... &" fork a shell with the same command line. A script
 			// started by another script keeps its own name.
-			if shell == 0 || cur == shell && psArgs(cur) == psArgs(child) {
+			if shell == 0 || cur == shell && sameCommand(cur, child) {
 				script, child = fmt.Sprintf("%s-%d", name, cur), cur
 				shell = ppid
 			}
@@ -152,6 +152,13 @@ func psInfo(pid int) (name string, ppid int, ok bool) {
 	comm := strings.Join(fields[1:], " ")
 	name = strings.ToLower(filepath.Base(comm))
 	return name, ppid, true
+}
+
+// sameCommand reports whether two processes have the same command line, as a
+// shell and its subshell do. Two "bash -s" also match; that is rare.
+func sameCommand(a, b int) bool {
+	args := psArgs(a)
+	return args != "" && args == psArgs(b)
 }
 
 // psArgsHook is set by tests, like psInfoHook.
