@@ -90,6 +90,8 @@ func RunDaemon() error {
 	if err := syscall.Flock(int(lockF.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("another daemon is already running")
 	}
+	// Also keeps lockF referenced: once it is garbage, its finalizer closes it and lets the lock go.
+	defer lockF.Close()
 
 	os.Remove(SocketPath())
 	ln, err := net.Listen("unix", SocketPath())
