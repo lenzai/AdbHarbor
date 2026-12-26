@@ -17,7 +17,8 @@ import (
 // The nearest matching ancestor gives "name-pid", which stays stable across
 // every command that agent runs and differs between two agents even of the
 // same kind. Fallback: the nearest durable ancestor (skipping ephemeral adb
-// clients and short-lived shells).
+// clients, short-lived shells and helpers such as timeout). A script started
+// by launchd has no such ancestor: its outermost shell is the key.
 func DetectSession(cfg *Config) string {
 	s, _ := DetectSessionObserver(cfg)
 	return s
@@ -53,16 +54,23 @@ func classifyPID(pid int, cfg *Config) (session string, observer bool) {
 	// No agent ancestor: key on the nearest durable ancestor, skipping
 	// ephemeral adb clients and short-lived shells.
 	cur = pid
+	script := ""
 	for depth := 0; depth < 25; depth++ {
 		name, ppid, ok := psInfo(cur)
 		if !ok {
 			break
 		}
 		if isSessionRoot(cur, name) {
+			if script != "" {
+				return script, false
+			}
 			return fmt.Sprintf("pid-%d", pid), false
 		}
 		if !isEphemeralSessionProc(name) {
 			return fmt.Sprintf("%s-%d", name, cur), false
+		}
+		if isShell(name) {
+			script = fmt.Sprintf("%s-%d", name, cur)
 		}
 		if ppid <= 0 || ppid == cur {
 			break
@@ -74,11 +82,15 @@ func classifyPID(pid int, cfg *Config) (session string, observer bool) {
 
 func isEphemeralSessionProc(name string) bool {
 	switch name {
-	case "adb", "sh", "bash", "zsh":
+	case "adb", "timeout", "gtimeout", "time", "xargs":
 		return true
 	default:
-		return false
+		return isShell(name)
 	}
+}
+
+func isShell(name string) bool {
+	return name == "sh" || name == "bash" || name == "zsh"
 }
 
 func isSessionRoot(pid int, name string) bool {

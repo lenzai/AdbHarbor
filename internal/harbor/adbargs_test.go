@@ -18,6 +18,8 @@ func TestParseInvocation(t *testing.T) {
 		{[]string{"-d", "shell"}, "", "shell", true},
 		{[]string{"connect", "192.168.1.5:5555"}, "", "connect", false},
 		{[]string{}, "", "", false},
+		{[]string{"-s", "ABC", "get-state"}, "ABC", "get-state", false},
+		{[]string{"wait-for-device", "shell", "ls"}, "", "wait-for-device", true},
 		{[]string{"push", "a", "/sdcard/"}, "", "push", true},
 	}
 	for _, c := range cases {

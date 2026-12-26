@@ -112,3 +112,28 @@ func TestClassifyPIDNearestAgentWins(t *testing.T) {
 		t.Fatalf("session=%q want node-720", session)
 	}
 }
+
+// A launchd script running "timeout 20 adb ..." twice is one session.
+func TestClassifyPIDScriptWithTimeoutIsOneSession(t *testing.T) {
+	cfg := DefaultConfig()
+	tree := map[int]struct {
+		name string
+		ppid int
+	}{
+		801: {"adb", 811}, 811: {"timeout", 820},
+		802: {"adb", 812}, 812: {"timeout", 821}, 821: {"bash", 820}, // in a subshell
+		820: {"bash", 1}, 1: {"launchd", 0},
+		803: {"adb", 813}, 813: {"timeout", 830}, 830: {"python3", 1},
+	}
+	psInfoHook = func(pid int) (string, int, bool) {
+		p, ok := tree[pid]
+		return p.name, p.ppid, ok
+	}
+	defer func() { psInfoHook = nil }()
+
+	for pid, want := range map[int]string{801: "bash-820", 802: "bash-820", 803: "python3-830"} {
+		if got, _ := classifyPID(pid, cfg); got != want {
+			t.Errorf("classifyPID(%d) = %q, want %q", pid, got, want)
+		}
+	}
+}
