@@ -113,25 +113,33 @@ func TestClassifyPIDNearestAgentWins(t *testing.T) {
 	}
 }
 
-// A launchd script running "timeout 20 adb ..." twice is one session.
-func TestClassifyPIDScriptWithTimeoutIsOneSession(t *testing.T) {
+// A launchd script running "timeout 20 adb ..." twice is one session, and two
+// scripts it starts are two more.
+func TestClassifyPIDLaunchdScripts(t *testing.T) {
 	cfg := DefaultConfig()
 	tree := map[int]struct {
 		name string
 		ppid int
+		args string
 	}{
-		801: {"adb", 811}, 811: {"timeout", 820},
-		802: {"adb", 812}, 812: {"timeout", 821}, 821: {"bash", 820}, // in a subshell
-		820: {"bash", 1}, 1: {"launchd", 0},
-		803: {"adb", 813}, 813: {"timeout", 830}, 830: {"python3", 1},
+		1:   {"launchd", 0, "/sbin/launchd"},
+		820: {"bash", 1, "bash nightly.sh"},
+		801: {"adb", 811, ""}, 811: {"timeout", 820, ""},
+		802: {"adb", 812, ""}, 812: {"timeout", 821, ""}, 821: {"bash", 820, "bash nightly.sh"}, // subshell
+		804: {"adb", 840, ""}, 840: {"bash", 820, "bash a.sh A"},
+		805: {"adb", 850, ""}, 850: {"bash", 820, "bash a.sh B"},
+		803: {"adb", 813, ""}, 813: {"timeout", 830, ""}, 830: {"python3", 1, ""},
 	}
 	psInfoHook = func(pid int) (string, int, bool) {
 		p, ok := tree[pid]
 		return p.name, p.ppid, ok
 	}
-	defer func() { psInfoHook = nil }()
+	psArgsHook = func(pid int) string { return tree[pid].args }
+	defer func() { psInfoHook, psArgsHook = nil, nil }()
 
-	for pid, want := range map[int]string{801: "bash-820", 802: "bash-820", 803: "python3-830"} {
+	for pid, want := range map[int]string{
+		801: "bash-820", 802: "bash-820", 803: "python3-830", 804: "bash-840", 805: "bash-850",
+	} {
 		if got, _ := classifyPID(pid, cfg); got != want {
 			t.Errorf("classifyPID(%d) = %q, want %q", pid, got, want)
 		}

@@ -18,7 +18,7 @@ import (
 // every command that agent runs and differs between two agents even of the
 // same kind. Fallback: the nearest durable ancestor (skipping ephemeral adb
 // clients, short-lived shells and helpers such as timeout). A script started
-// by launchd has no such ancestor: its outermost shell is the key.
+// by launchd has no such ancestor: the shell running the script is the key.
 func DetectSession(cfg *Config) string {
 	s, _ := DetectSessionObserver(cfg)
 	return s
@@ -54,7 +54,9 @@ func classifyPID(pid int, cfg *Config) (session string, observer bool) {
 	// No agent ancestor: key on the nearest durable ancestor, skipping
 	// ephemeral adb clients and short-lived shells.
 	cur = pid
-	script := ""
+	// script is the session key of the shell found so far, child its pid, and
+	// shell the pid of its parent.
+	script, child, shell := "", 0, 0
 	for depth := 0; depth < 25; depth++ {
 		name, ppid, ok := psInfo(cur)
 		if !ok {
@@ -70,7 +72,13 @@ func classifyPID(pid int, cfg *Config) (session string, observer bool) {
 			return fmt.Sprintf("%s-%d", name, cur), false
 		}
 		if isShell(name) {
-			script = fmt.Sprintf("%s-%d", name, cur)
+			// The nearest shell, or the one it is a subshell of: "( adb ... )"
+			// and "adb ... &" fork a shell with the same command line. A script
+			// started by another script keeps its own name.
+			if shell == 0 || cur == shell && psArgs(cur) == psArgs(child) {
+				script, child = fmt.Sprintf("%s-%d", name, cur), cur
+				shell = ppid
+			}
 		}
 		if ppid <= 0 || ppid == cur {
 			break
@@ -144,6 +152,17 @@ func psInfo(pid int) (name string, ppid int, ok bool) {
 	comm := strings.Join(fields[1:], " ")
 	name = strings.ToLower(filepath.Base(comm))
 	return name, ppid, true
+}
+
+// psArgsHook is set by tests, like psInfoHook.
+var psArgsHook func(pid int) string
+
+func psArgs(pid int) string {
+	if psArgsHook != nil {
+		return psArgsHook(pid)
+	}
+	out, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
+	return strings.TrimSpace(string(out))
 }
 
 func matchesAgent(name string, agents []string) bool {
