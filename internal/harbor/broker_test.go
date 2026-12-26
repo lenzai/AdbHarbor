@@ -98,6 +98,7 @@ func TestDroppedWaiterKeepsLeaseSharedWithItsSession(t *testing.T) {
 	b.mu.Unlock()
 
 	b.dropWaiter(w1)
+	b.dropWaiter(w1) // a second cancel changes nothing
 	if b.leases["DEV1"] != l || l.Running != 1 {
 		t.Fatalf("lease lost or miscounted: running=%d", l.Running)
 	}

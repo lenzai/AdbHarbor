@@ -417,6 +417,9 @@ func (b *Broker) waitLocal(wt *Waiter, deadline time.Time, abort <-chan struct{}
 func (b *Broker) dropWaiter(wt *Waiter) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.waiters[wt.ID] != wt {
+		return // already dropped, or its lease was picked up
+	}
 	delete(b.waiters, wt.ID)
 	q := b.queues[wt.Serial]
 	for i, x := range q {
