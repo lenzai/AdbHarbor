@@ -28,6 +28,8 @@ var devicelessCmds = map[string]bool{
 	"devices": true, "start-server": true, "kill-server": true,
 	"connect": true, "disconnect": true, "pair": true, "mdns": true,
 	"keygen": true, "reconnect": true, "host-features": true,
+	// Answered by the adb server without touching the device.
+	"get-state": true, "get-serialno": true, "get-devpath": true,
 }
 
 func ParseInvocation(args []string) ADBInvocation {
