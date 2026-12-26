@@ -291,16 +291,7 @@ func isExemptService(svc string, prefixes []string) bool {
 	if family != "shell" && family != "exec" {
 		return false
 	}
-	cmd = strings.TrimSpace(cmd)
-	if cmd == "" {
-		return false // interactive shell
-	}
-	for _, p := range prefixes {
-		if strings.HasPrefix(cmd, p) {
-			return true
-		}
-	}
-	return false
+	return isReadOnlyCommand(cmd, prefixes)
 }
 
 // ---- wire helpers ----

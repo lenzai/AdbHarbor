@@ -67,3 +67,83 @@ func TestSanitizeKey(t *testing.T) {
 		t.Errorf("sanitizeKey = %q", got)
 	}
 }
+
+func TestReadOnlyExemptionSortAndSpaces(t *testing.T) {
+	for _, cmd := range []string{"echo b|sort {-o,/sdcard/f}", "getprop | sort *", "wm size \f", "getprop a; \f"} {
+		if isReadOnlyCommand(cmd, DefaultConfig().ExemptShell) {
+			t.Errorf("%q is called read-only", cmd)
+		}
+	}
+}
+
+func TestReadOnlyExemptionChecksEveryPart(t *testing.T) {
+	prefixes := DefaultConfig().ExemptShell
+	for cmd, want := range map[string]bool{
+		"getprop ro.product.model":                    true,
+		"getprop a; getprop b":                        true,
+		"getprop a;":                                  true,
+		"dumpsys battery | grep level":                true,
+		"dumpsys window 2>/dev/null | grep -E mFocus": true,
+		"dumpsys power 2>&1 && uptime":                true,
+		"":                                            false,
+		"getprop a; input tap 1 2":                    false,
+		"getprop a;input tap 1 2":                     false,
+		"getprop a && input tap 1 2":                  false,
+		"getprop a || input tap 1 2":                  false,
+		"getprop a & input tap 1 2":                   false,
+		"getprop a\ninput tap 1 2":                    false,
+		"echo 'input tap 1 2' | sh":                   false,
+		"echo $(input tap 1 2)":                       false,
+		"echo `input tap 1 2`":                        false,
+		"echo \"${ input tap 1 2; }\"":                false,
+		"echo x > /sdcard/f":                          false,
+		"echo x 2>/dev/nullx":                         false,
+		"echo x 2>&1; input tap 1 2":                  false,
+		"dumpsys window | grep -E 'a|b'":              true,
+		"dumpsys window | grep 'a\\|b'":               true,
+		"dumpsys window | grep a\\|b":                 true,
+		"dumpsys window | grep \"a;b\"":               true,
+		"getprop a 2> /dev/null":                      true,
+		"getprop a >/dev/null 2>&1":                   true,
+		"getprop a>/dev/null":                         true,
+		"wm size 2>/dev/null":                         true,
+		"wm size; wm density":                         true,
+		"getprop a || true":                           true,
+		"pm list packages | sort | head -5":           true,
+		"echo \"it's\"; getprop a":                    true,
+		"wm size 1080x1920":                           false,
+		"wm density 300":                              false,
+		"wm size reset":                               false,
+		"echo=1 input tap 1 2":                        false,
+		"uptime=5 input tap 1 2":                      false,
+		"echo() (input tap 1 2); echo x":              false,
+		"echo () (input tap 1 2); echo x":             false,
+		"getprop() { input tap 1 2; }; getprop":       false,
+		"getprop a # '\ninput tap 1 2 # '":            false,
+		"getprop $'\\''; input tap 1 2; echo '":       false,
+		"getprop 'a":                                  false,
+		"getprop a\\\n; input tap 1 2":                false,
+		"echo \"$(input tap 1 2)\"":                   false,
+		"echo \"`input tap 1 2`\"":                    false,
+		"echo x >/dev/null/../x":                      false,
+		"echo x >> /sdcard/f":                         false,
+		"echo x >/dev/null input; input tap 1 2":      false,
+		"getprop | sort -o /sdcard/f":                 false,
+		"getprop | sort -ro /sdcard/f":                false,
+		"getprop | sort '-o' /sdcard/f":               false,
+		"getpropx":                                    false,
+		"getprop | sh":                                false,
+		"(input tap 1 2)":                             false,
+		"true=1 input tap 1 2":                        false,
+		"grep=1 input tap 1 2":                        false,
+		"echo '' '; input tap 1 2' ; input tap 1 2":   false,
+	} {
+		if got := isExemptService("shell:"+cmd, prefixes); got != want {
+			t.Errorf("isExemptService(shell:%q) = %v, want %v", cmd, got, want)
+		}
+		inv := ParseInvocation([]string{"-s", "X", "shell", cmd})
+		if got := inv.IsExemptReadOnly(prefixes); got != want {
+			t.Errorf("IsExemptReadOnly(%q) = %v, want %v", cmd, got, want)
+		}
+	}
+}
