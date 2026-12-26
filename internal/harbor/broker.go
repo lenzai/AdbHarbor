@@ -128,6 +128,7 @@ func RunDaemon() error {
 	mux.HandleFunc("/v1/acquire", b.handleAcquire)
 	mux.HandleFunc("/v1/acquire-any", b.handleAcquireAny)
 	mux.HandleFunc("/v1/wait", b.handleWait)
+	mux.HandleFunc("/v1/cancel", b.handleCancel)
 	mux.HandleFunc("/v1/heartbeat", b.handleHeartbeat)
 	mux.HandleFunc("/v1/end", b.handleEnd)
 	mux.HandleFunc("/v1/release", b.handleRelease)
@@ -427,9 +428,40 @@ func (b *Broker) dropWaiter(wt *Waiter) {
 	if len(b.queues[wt.Serial]) == 0 {
 		delete(b.queues, wt.Serial)
 	}
-	if wt.lease != nil && b.leases[wt.Serial] == wt.lease {
-		b.expireLocked(wt.lease, "abandoned")
+	l := wt.lease
+	if l == nil || b.leases[wt.Serial] != l {
+		return
 	}
+	// The command this waiter was queued for will never run.
+	if wt.Command && l.Running > 0 {
+		l.Running--
+	}
+	// Waiters of one session share a lease: keep it while another uses it.
+	if l.Claimed || l.Running > 0 {
+		return
+	}
+	for _, other := range b.waiters {
+		if other.lease == l {
+			return
+		}
+	}
+	b.expireLocked(l, "abandoned")
+}
+
+// handleCancel lets a client that stops waiting leave the queue at once.
+func (b *Broker) handleCancel(w http.ResponseWriter, r *http.Request) {
+	var req WaitReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	b.mu.Lock()
+	wt := b.waiters[req.WaiterID]
+	b.mu.Unlock()
+	if wt != nil {
+		b.dropWaiter(wt)
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // TouchLease and EndLeaseCommand are in-process lease upkeep for the proxy.
@@ -517,6 +549,10 @@ func (b *Broker) handleWait(w http.ResponseWriter, r *http.Request) {
 
 	select {
 	case <-ch:
+		if r.Context().Err() != nil {
+			b.dropWaiter(wt) // granted just as the client went away
+			return
+		}
 		b.mu.Lock()
 		l := wt.lease
 		if l != nil {
@@ -537,6 +573,8 @@ func (b *Broker) handleWait(w http.ResponseWriter, r *http.Request) {
 		b.mu.Unlock()
 		writeJSON(w, WaitResp{Position: pos, HolderDesc: desc})
 	case <-r.Context().Done():
+		// The client went away while waiting (killed or interrupted).
+		b.dropWaiter(wt)
 	}
 }
 
